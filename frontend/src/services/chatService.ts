@@ -1,20 +1,40 @@
-const API_URL = import.meta.env.VITE_API_URL;
+import { ApiError } from "@/constants/api.error";
+import type {
+  IChatMetadata,
+  IConversation,
+  IMessage,
+} from "@/constants/types/chat.types";
 
+const API_URL = import.meta.env.VITE_API_URL;
+const token = localStorage.getItem("accessToken");
+interface IConversationMessageResponse {
+  _id: string;
+  role: "user" | "assistant";
+  content: string;
+  modelName?: string;
+}
 export const sendMessage = async (
   message: string,
+  conversationId: string | null,
   onChunk: (content: string) => void,
-  onModel: (model: string) => void,
+  onMetadata: (metadata: IChatMetadata) => void,
 ) => {
   const response = await fetch(`${API_URL}/api/chat`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ message }),
+    body: JSON.stringify({ message, conversationId }),
   });
 
   if (!response.ok) {
-    throw new Error("Failed to generate response");
+    const result = await response.json().catch(() => null);
+
+    throw new ApiError(
+      result?.message || "Failed to generate response",
+      response.status,
+    );
   }
 
   if (!response.body) {
@@ -57,7 +77,7 @@ export const sendMessage = async (
         const parsed = JSON.parse(data);
 
         if (eventType === "metadata") {
-          onModel(parsed.model);
+          onMetadata(parsed as IChatMetadata);
         } else if (eventType === "error") {
           throw new Error(parsed.message);
         } else {
@@ -68,4 +88,52 @@ export const sendMessage = async (
   } finally {
     reader.releaseLock();
   }
+};
+
+export const getConversationMessages = async (
+  conversationId: string,
+): Promise<IMessage[]> => {
+  const response = await fetch(
+    `${API_URL}/api/conversations/${conversationId}/messages`,
+    {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error("Failed to fetch conversation messages");
+  }
+
+  const result: { success: boolean; data: IConversationMessageResponse[] } =
+    await response.json();
+
+  return result.data.map((message) => ({
+    id: message._id,
+    role: message.role,
+    content: message.content,
+    model: message.modelName,
+  }));
+};
+
+export const getUserConversations = async (): Promise<IConversation[]> => {
+  const response = await fetch(`${API_URL}/api/conversations`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  if (!response.ok) {
+    throw new Error("Failed to fetch conversations");
+  }
+
+  const result: {
+    success: boolean;
+    data: IConversation[];
+  } = await response.json();
+
+  return result.data;
 };

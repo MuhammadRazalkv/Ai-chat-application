@@ -2,16 +2,37 @@ import { Request, Response, NextFunction } from 'express';
 import IChatService from '../service/interface/chat.service.interface';
 import IChatController from './interface/chat.controller.interface';
 import ResponseParser from '../utils/response.parser';
+import ConversationService from '../service/conversation.service';
 
 export default class ChatController implements IChatController {
-  constructor(private _chatService: IChatService) {}
+  constructor(
+    private _chatService: IChatService,
+    private _conversationService: ConversationService,
+  ) {}
 
   createChatCompletion = async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const message = req.body.message!;
-      const { stream, model } = await this._chatService.processChatMessage(message);
+      const { message, conversationId } = req.body;
+      console.log('req', req.body);
+      const userId = req.user?.userId;
 
-      // Tell the browser that this is an SSE response
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: 'Authentication required',
+        });
+        return;
+      }
+
+      // 1. Prepare the conversation and start Groq generation
+      const {
+        stream,
+        model,
+        conversationId: activeConversationId,
+        title
+      } = await this._chatService.processChatMessage(userId, message, conversationId);
+
+      // 2. Configure SSE headers
       res.setHeader('Content-Type', 'text/event-stream');
       res.setHeader('Cache-Control', 'no-cache, no-transform');
       res.setHeader('Connection', 'keep-alive');
@@ -19,37 +40,48 @@ export default class ChatController implements IChatController {
 
       res.flushHeaders();
 
-      res.write(`event: metadata\ndata: ${JSON.stringify({ model })}\n\n`);
+      // 3. Send metadata
+      res.write(
+        `event: metadata\ndata: ${JSON.stringify({
+          model,
+          title: title,
+          conversationId: activeConversationId,
+        })}\n\n`,
+      );
 
       const parser = new ResponseParser();
 
-      // Read Groq's stream and forward each chunk
-      // for await (const chunk of stream) {
-      //   const content = chunk.choices[0]?.delta?.content ?? '';
-
-      //   if (content) {
-      //     res.write(`data: ${JSON.stringify({ content })}\n\n`);
-      //   }
-      // }
+      // 4. Stream and parse Groq response
       for await (const chunk of stream) {
         const content = chunk.choices[0]?.delta?.content ?? '';
 
         if (!content) continue;
 
-        const answer = parser.processChunk(content);
+        const answerChunk = parser.processChunk(content);
 
-        if (answer) {
-          res.write(`data: ${JSON.stringify({ content: answer })}\n\n`);
+        if (answerChunk) {
+          res.write(`data: ${JSON.stringify({ content: answerChunk })}\n\n`);
         }
       }
 
-      // Tell the frontend that generation is complete
-      res.write('data: [DONE]\n\n');
-
-      // retrieve the answer and summary
+      // 5. Extract the completed answer and summary
       const { answer, summary } = parser.getResult();
-      console.log('Conversation summary:', summary);
 
+      if (!answer || !summary) {
+        throw new Error('Incomplete AI response');
+      }
+
+      // 6. Persist messages and updated summary
+      await this._chatService.saveCompletedChat(
+        activeConversationId,
+        message,
+        answer,
+        summary,
+        model,
+      );
+
+      // 7. Notify frontend that everything completed successfully
+      res.write('data: [DONE]\n\n');
       res.end();
     } catch (error) {
       if (res.headersSent) {
@@ -62,6 +94,67 @@ export default class ChatController implements IChatController {
         return;
       }
 
+      next(error);
+    }
+  };
+
+  getConversationMessages = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const userId = req.user?.userId;
+      const { conversationId } = req.params;
+
+      if (typeof conversationId !== 'string') {
+        res.status(400).json({
+          success: false,
+          message: 'Invalid conversation ID',
+        });
+        return;
+      }
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: 'Authentication required',
+        });
+        return;
+      }
+
+      const messages = await this._conversationService.getConversationMessages(
+        conversationId,
+        userId,
+      );
+
+      res.status(200).json({
+        success: true,
+        data: messages,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getUserConversations = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const userId = req.user?.userId;
+
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: 'Authentication required',
+        });
+        return;
+      }
+
+      const conversations = await this._conversationService.getUserConversations(userId);
+
+      res.status(200).json({
+        success: true,
+        data: conversations,
+      });
+    } catch (error) {
       next(error);
     }
   };

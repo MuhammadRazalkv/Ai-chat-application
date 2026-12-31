@@ -1,6 +1,5 @@
 import { Textarea } from "@/components/ui/textarea";
 import { validateMessage } from "@/features/utils/chatValidation";
-// import { useState } from "react";
 
 interface ChatInputProps {
   value: string;
@@ -10,10 +9,7 @@ interface ChatInputProps {
 }
 
 const ChatInput = ({ value, onChange, error, setError }: ChatInputProps) => {
-  // const [error, setError] = useState("");
-
   return (
-    // <div className="rounded-xl border bg-background p-3">
     <>
       <div className="w-full">
         <Textarea
@@ -30,8 +26,6 @@ const ChatInput = ({ value, onChange, error, setError }: ChatInputProps) => {
         {error && <p className="mt-2 px-2 text-sm text-red-500">{error}</p>}
       </div>
     </>
-
-    // </div>
   );
 };
 
