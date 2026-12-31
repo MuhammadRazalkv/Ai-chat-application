@@ -6,7 +6,7 @@ import type {
 } from "@/constants/types/chat.types";
 
 const API_URL = import.meta.env.VITE_API_URL;
-const token = localStorage.getItem("accessToken");
+
 interface IConversationMessageResponse {
   _id: string;
   role: "user" | "assistant";
@@ -19,6 +19,7 @@ export const sendMessage = async (
   onChunk: (content: string) => void,
   onMetadata: (metadata: IChatMetadata) => void,
 ) => {
+  const token = localStorage.getItem("accessToken");
   const response = await fetch(`${API_URL}/api/chat`, {
     method: "POST",
     headers: {
@@ -93,6 +94,7 @@ export const sendMessage = async (
 export const getConversationMessages = async (
   conversationId: string,
 ): Promise<IMessage[]> => {
+  const token = localStorage.getItem("accessToken");
   const response = await fetch(
     `${API_URL}/api/conversations/${conversationId}/messages`,
     {
@@ -119,6 +121,7 @@ export const getConversationMessages = async (
 };
 
 export const getUserConversations = async (): Promise<IConversation[]> => {
+  const token = localStorage.getItem("accessToken");
   const response = await fetch(`${API_URL}/api/conversations`, {
     method: "GET",
     headers: {
